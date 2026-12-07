@@ -181,7 +181,51 @@ Select-String -Path "<Project>/Saved/Logs/*.log" -Pattern "Cannot cast|Missing i
 ```
 
 The bool catches "it failed"; the log tells you *which pin*. Neither alone is enough.
+
+## R14 — An attached prop with collision is a bug, not a choice [实测]
+
+A prop attached to a hand socket with collision enabled produces **two** symptoms that look
+unrelated, which is why this gets its own rule:
+
+| Symptom | Mechanism |
+|---|---|
+| the camera collapses into the character's back when strafing | the spring arm's collision probe hits the prop and shortens the arm |
+| the character drifts sideways while walking | the prop's collider overlaps the capsule/scene and the solver pushes it out every frame |
+
+The whole set, no line skippable:
+
+```cpp
+Comp->SetCollisionProfileName(TEXT("NoCollision"));
+Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+Comp->SetGenerateOverlapEvents(false);
+Comp->SetCanEverAffectNavigation(false);
+Comp->SetSimulatePhysics(false);
+```
+
+Bisect it by un-equipping the prop (`<Project>.KatanaToggle` style command): if both symptoms
+vanish together, the prop was the cause.
+
+## R15 — Never fix a retarget problem by registering a compatible skeleton on a shared skeleton [实测]
+
+`TargetSkeleton->AddCompatibleSkeleton(SourceSkeleton)` is the shortest path to "that montage plays",
+and it silently changes what the **entire** animation blueprint considers retargetable. The character's
+own locomotion then goes through the retarget path too, the whole pose ends up rotated, and the
+symptom is a *direction* one: "press W, plays the forward run, slides left".
+
+It also cannot be seen in the API: the call returns `void` and logs nothing.
+
+```text
+symptom                          attribute to            check
+"pose rotated a fixed angle"  -> retarget / skeleton  -> remove the registration, re-enter PIE
+"only the prop is crooked"    -> socket space         -> print the socket's world quaternion
+"character drifts sideways"   -> prop collision       -> un-equip the prop
+```
+
+Prefer an explicit IK Retargeter asset, or set the montage's retarget source, and leave the shared
+skeleton alone. See `references/50-animation-retarget-and-collision.md`.
+
 ---
+
 
 # Part 2 — Trap catalogue
 

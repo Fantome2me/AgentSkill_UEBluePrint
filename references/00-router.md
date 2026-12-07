@@ -1,9 +1,10 @@
 # Domain router - decide BEFORE you act
 
 The single most expensive mistake in UE automation is **reaching for the wrong editor's API**.
-There are four distinct graph surfaces in this engine, each with its own subsystem, its own
-libraries, and its own failure modes. They look similar in conversation ("add a node and wire it")
-and share almost nothing in code.
+There are five distinct surfaces in this engine - four *graph* surfaces plus one *runtime* surface
+(skeletal meshes) - each with its own subsystem, its own libraries, and its own failure modes.
+They look similar in conversation ("add a node and wire it", "the sword is crooked") and share
+almost nothing in code.
 
 **Route first. Then act.** Thirty seconds of routing saves an hour of writing calls against the
 wrong subsystem.
@@ -20,7 +21,8 @@ wrong subsystem.
 | 2 | Is it a **NiagaraSystem / NiagaraEmitter**, or does the task mention particles, emitters, renderers, modules? | **NIAGARA** route | next |
 | 3 | Is it a **WidgetBlueprint**, or does the task mention UMG, panels, buttons, layout, slots? | **UMG** route | next |
 | 4 | Is it a **Blueprint** (actor/component/anim), or does the task mention events, functions, variables, casting, gameplay logic? | **BLUEPRINT** route | next |
-| 5 | Is it a **Level / map / actor in a level / WorldSettings**, or project config? | **LEVEL+CONFIG** route | escalate: ask which asset exactly |
+| 5 | Is it a **SkeletalMesh / AnimBP / retarget / IK / socket / attached prop**, or does the complaint sound like "the pose is rotated", "the sword is crooked", "the character drifts sideways", "the camera clips into the body"? | **SKELETAL** route (F) | next |
+| 6 | Is it a **Level / map / actor in a level / WorldSettings**, or project config? | **LEVEL+CONFIG** route | escalate: ask which asset exactly |
 
 ### 1b. Classify by file evidence when the name is ambiguous
 
@@ -108,6 +110,19 @@ the rows you need; do not read all four.
 | **Dominant trap** | object references inside payloads need a **full object path** (`/Game/A/B.B`), not a package path |
 | **Verification** | `result.get_editor_property("error")` must be `""`; `value` is a JSON string, parse it |
 
+### ROUTE F - Skeletal mesh, retargeting, sockets, attached props, collision
+
+This is the one route that is **not a graph**. There is no node to add; the failures are silent
+transform and collision mistakes, and they are diagnosed by bisection, not by editing.
+
+| | |
+|---|---|
+| **Libraries** | `unreal.SkeletalMeshComponent` (`does_socket_exist`, `get_socket_quaternion`, `attach_to_component`), `unreal.AnimSequence`, the anim blueprint's retarget/IK nodes |
+| **Entry** | print the transform you are about to trust: socket world loc/rot, mesh forward vs actor forward |
+| **References** | `references/50-animation-retarget-and-collision.md` |
+| **Dominant trap** | three unrelated-looking symptoms share one cause: an attached prop with collision (camera clips into the body **and** the character drifts sideways), and a compatible-skeleton registration (whole pose rotated) |
+| **Verification** | bisect one layer at a time and **re-enter PIE between steps**; a fix that is not re-verified in a new PIE run is not verified |
+
 ### ROUTE E - Level, actors, config
 
 | | |
@@ -148,6 +163,10 @@ These are not route-specific. They apply to every one of A-E.
 | Widget tree destroyed, `BS_ERROR` | ROUTE C, and you passed a null parent. |
 | `not a valid object path for property 'System'` | ROUTE D, and you used a package path instead of a full object path. |
 | Edit worked in-session but is gone after restart | ROUTE E, and you loaded two maps in one run - or you never saved. |
+| `AttributeError` on any `SkeletalMesh`/anim API you "remember" | ROUTE F, or you are on ROUTE A writing graph code for a runtime problem. No node fixes a socket offset. |
+| The prop is attached but sits at the feet | ROUTE F, and the socket name does not exist - `AttachToComponent` degraded silently. |
+| Character drifts sideways; camera clips into the back | ROUTE F, and the attached prop has collision. Un-equip it: both symptoms vanish together. |
+| Whole pose rotated a fixed angle, "runs forward but moves left" | ROUTE F, and a shared skeleton was registered compatible. Remove the registration. |
 
 ## Routing record (state this in your report)
 

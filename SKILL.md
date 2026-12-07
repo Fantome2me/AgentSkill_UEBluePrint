@@ -1,6 +1,6 @@
 ---
 name: ue-bp-skill-v2
-description: Route and execute Unreal Engine 5.8 graph work from Python - first classify the target as Blueprint, Material, UMG, Niagara or Level, then apply the right library; build and rewire Blueprint graphs (functions, events, nodes, pins, variables); audit any graph for the defects scripted generation produces (overlapping nodes, empty nodes, broken and interrupted wires, wasteful spacing); and lay out graphs in the measured hand-wired style instead of dumping nodes at the origin. Use whenever a task means "modify a Blueprint", "add a node or function", "rewire this graph", "why does this graph look wrong", "the nodes overlap", "spread too far apart", "clean up this graph", or when a script claims success but the asset changed nothing.
+description: Route and execute Unreal Engine 5.8 graph work from Python - first classify the target as Blueprint, Material, UMG, Niagara, Level or SkeletalMesh, then apply the right library; build and rewire Blueprint graphs (functions, events, nodes, pins, variables); audit any graph for the defects scripted generation produces (overlapping nodes, empty nodes, broken and interrupted wires, wasteful spacing); and lay out graphs in the measured hand-wired style instead of dumping nodes at the origin. Also covers the runtime surface: animation retargeting (including the compatible-skeleton trap that rotates the whole pose), IK chain checks, attaching a prop to a socket (silent fallback when the socket is missing), orienting that prop from its bounding box, and collision on attached props (which both collapses the camera arm and pushes the character sideways). Use whenever a task means "modify a Blueprint", "add a node or function", "rewire this graph", "why does this graph look wrong", "the nodes overlap", "spread too far apart", "clean up this graph", "the pose is rotated", "the sword is crooked", "the character drifts sideways", "the camera clips into the body", or when a script claims success but the asset changed nothing.
 ---
 
 # UE graph operations - routed (v2)
@@ -15,9 +15,10 @@ v2 adds two capabilities over v1 and keeps everything v1 verified:
 
 ## Step 0 - ALWAYS route first
 
-There are four distinct graph surfaces in this engine. They share a conversational shape ("add a node
-and wire it") and almost no code. Routing by asset name alone is not enough - route by
-**(asset kind x operation)**.
+There are five distinct surfaces in this engine - four *graph* surfaces plus one *runtime* surface
+(skeletal meshes: retargeting, IK, sockets, attached props, collision). They share a conversational
+shape ("add a node and wire it" / "the sword is crooked") and almost no code. Routing by asset name
+alone is not enough - route by **(asset kind x operation)**.
 
 ```text
 Target is a Material / MaterialFunction / MaterialInstance?
@@ -28,6 +29,9 @@ Target is a WidgetBlueprint, or mentions UMG / panels / layout?
     -> ROUTE C  (WidgetBlueprintLibrary - NOT BlueprintGraphEditor)
 Target is a Blueprint, or mentions events / functions / variables / casting?
     -> ROUTE A  (BlueprintGraphEditor)
+Target is a SkeletalMesh / AnimBP / retarget / IK / socket / attached prop / collision,
+or the complaint is "the pose is rotated", "the sword is crooked", "the character drifts sideways"?
+    -> ROUTE F  (references/50-animation-retarget-and-collision.md - runtime, NOT a graph)
 Target is a Level / map / actor / WorldSettings / config?
     -> ROUTE E  (EditorActorSubsystem, EditorLoadingAndSavingUtils, ini)
 ```
@@ -124,6 +128,7 @@ VERDICT: PASS (no blocking defect)
 | the measured hand-wired layout style | `references/40-hand-wired-style.md` |
 | Material / UMG / Niagara graph specifics | `references/45-material-and-other-graphs.md` |
 | reach Niagara, materials, maps, actors, C++ bridge | `references/21-adjacent-systems.md` |
+| attribute a wrong pose / crooked prop / sideways drift / camera inside the body | `references/50-animation-retarget-and-collision.md` |
 | know what came from where | `references/30-provenance.md` |
 
 ## Non-negotiable rules (unchanged from v1)
@@ -147,3 +152,14 @@ VERDICT: PASS (no blocking defect)
 11. **A graph you cannot compile is not a deliverable.** For materials that means
     `recompile_material()` returning True *and* a clean `Saved/Logs` scan, before the save
     and not after it.
+12. **An attached prop with collision is a bug, not a choice.** `NoCollision` + no overlap events +
+    no nav influence + no physics, all four. Otherwise the spring arm's probe collapses the camera
+    into the character's back *and* the overlap pushes the character sideways - two symptoms that
+    look unrelated until you un-equip the prop and both disappear.
+13. **Never fix a retarget problem by registering a compatible skeleton on a shared skeleton.**
+    It makes the *whole* animation blueprint treat the character's own locomotion as needing
+    retargeting, which rotates the entire pose (symptom: "plays the forward run, slides left").
+    Retarget explicitly - an IK Retargeter asset, or the montage's retarget source.
+14. **Route the symptom before editing anything.** A rotated pose, a crooked prop and a sideways
+    drift are three different layers (retarget / socket / collision). Bisect one layer at a time,
+    re-entering PIE between steps. See `references/50-animation-retarget-and-collision.md`.

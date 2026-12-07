@@ -2,6 +2,28 @@
 
 What v2 changed relative to v1, and where v2's new claims come from.
 
+## v1.1 adds
+
+| Addition | Basis | Confidence |
+|---|---|---|
+| `references/50-animation-retarget-and-collision.md` - ROUTE F (retarget / IK / socket / prop collision) | Measured on one UE 5.8 third-person project: a GhostSamurai katana montage played on an IK-retargeted Manny character. Every `[实测]` in that file is a symptom that actually occurred and was bisected to its layer. | High for the attribution rules; medium for the specific numbers (arm length, camera lift), which are one project's taste |
+| R14 (an attached prop must be collision-free), R15 (never register a compatible skeleton on a shared skeleton) | Both were discovered as *silent* failures - no error, no log line, only a wrong picture. R15's symptom was "press W, plays the forward run, slides left". | High - each was confirmed by removing the offending line and watching the symptom disappear |
+| The bounding-box axis method for prop orientation | The blade axis is the longest box axis; the **second longest** axis' *negative* direction is the edge. Measured: aligning the positive direction to world-down showed the *spine*. Then 4 rolls are enumerated and the edge-down one is picked. | High for elongated props; explicitly limited for near-cubic ones |
+
+**Why this route is separate from A-E:** every other route fails loudly (`False`, a red node, an
+exception). This one fails silently - a wrong transform and a wrong collision look like "the model is
+broken" or "the input is broken". The value of the document is the *symptom -> layer* table, not any
+particular API call.
+
+## Corrections made while writing v1.1
+
+| First written | Corrected to | How it was caught |
+|---|---|---|
+| "the katana's box +axis is the edge" | the edge is the **negative** of the second-longest axis | the blade rendered spine-down in a PIE screenshot |
+| "the sideways drift is an input/root-motion problem" | it was the katana's collision pushing the capsule | un-equipping the prop made the drift vanish instantly |
+| "prop collision only blocks movement" | it also collapses the spring arm into the character's back | pressing D with the katana equipped put the camera inside the body |
+| "the retarget problem is an animation problem" | it is a *shared skeleton* problem | removing `AddCompatibleSkeleton` restored the movement direction |
+
 ## v2 adds
 
 | Addition | Basis | Confidence |
